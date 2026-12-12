@@ -1,11 +1,7 @@
-from importlib.util import find_spec
-
 import pytest
 import torch
 
 from nn_test_suite import load_case
-
-pytestmark = pytest.mark.skipif(find_spec("timm") is None, reason="requires timm")
 
 _CASE_ID = "timm/mobileone_s0@reparameterized/block/stages.1.0"
 

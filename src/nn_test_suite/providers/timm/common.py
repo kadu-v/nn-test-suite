@@ -5,7 +5,7 @@ from typing import Any
 import torch
 from torch import Tensor, nn
 
-from ..._case import Case, CaseFactory
+from ..._case import Case, CaseFactory, ExampleInputs, SubmoduleSpec
 
 _IMAGE_SHAPE = (1, 3, 224, 224)
 
@@ -42,40 +42,74 @@ def _example_input(shape: tuple[int, ...], seed: int) -> Tensor:
     return torch.randn(shape, generator=generator, device="cpu", dtype=torch.float32)
 
 
-def build_model_case(case_id: str, model_name: str, seed: int) -> Case:
+def build_model_case(
+    case_id: str, model_name: str, block_paths: tuple[str, ...], seed: int
+) -> Case:
     model = _create_model(model_name, seed, reparameterized=False)
     from timm.data import resolve_model_data_config
 
     input_size = resolve_model_data_config(model)["input_size"]
     image = _example_input((1, *input_size), seed)
-    return Case(case_id, model, (image,), {})
+    return _whole_model_case(case_id, model, image, block_paths, seed)
 
 
-class _InputShapeFound(Exception):
-    def __init__(self, shape: tuple[int, ...]) -> None:
-        super().__init__(shape)
-        self.shape = shape
+class _InputsCaptured(Exception):
+    def __init__(self, inputs: ExampleInputs) -> None:
+        super().__init__()
+        self.inputs = inputs
 
 
-def input_shape_at(model: nn.Module, path: str, image: Tensor) -> tuple[int, ...]:
-    def capture_shape(_module: nn.Module, args: tuple[Tensor, ...]) -> None:
-        raise _InputShapeFound(tuple(args[0].shape))
+def _capture_inputs(
+    model: nn.Module, path: str, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> ExampleInputs:
+    def capture(
+        _module: nn.Module, block_args: tuple[Any, ...], block_kwargs: dict[str, Any]
+    ) -> None:
+        raise _InputsCaptured((block_args, block_kwargs))
 
-    handle = model.get_submodule(path).register_forward_pre_hook(capture_shape)
+    block = model.get_submodule(path)
     try:
-        with torch.no_grad():
-            model(image)
-    except _InputShapeFound as found:
-        return found.shape
-    finally:
-        handle.remove()
+        with torch.no_grad(), block.register_forward_pre_hook(capture, with_kwargs=True):
+            model(*args, **kwargs)
+    except _InputsCaptured as captured:
+        return captured.inputs
 
     raise RuntimeError(f"The model forward did not reach {path!r}")
 
 
+def input_shape_at(model: nn.Module, path: str, image: Tensor) -> tuple[int, ...]:
+    args, _ = _capture_inputs(model, path, (image,), {})
+    return tuple(args[0].shape)
+
+
+def _copy_tensor(value: Any) -> Any:
+    return value.detach().clone() if isinstance(value, Tensor) else value
+
+
+def _sample_block_inputs(
+    seed: int, path: str, model: nn.Module, args: tuple[Any, ...], kwargs: dict[str, Any]
+) -> ExampleInputs:
+    block_args, block_kwargs = _capture_inputs(model, path, args, kwargs)
+    if not block_args or not isinstance(block_args[0], Tensor):
+        raise RuntimeError(f"Submodule {path!r} did not receive a tensor as its first argument")
+
+    activation = _example_input(tuple(block_args[0].shape), seed)
+    return (
+        (activation, *map(_copy_tensor, block_args[1:])),
+        {key: _copy_tensor(value) for key, value in block_kwargs.items()},
+    )
+
+
+def _whole_model_case(
+    case_id: str, model: nn.Module, image: Tensor, block_paths: tuple[str, ...], seed: int
+) -> Case:
+    submodule = SubmoduleSpec(block_paths, partial(_sample_block_inputs, seed))
+    return Case(case_id, model, (image,), {}, _submodule=submodule)
+
+
 def case_factories(
     model_name: str,
-    block_path: str,
+    block_paths: tuple[str, ...],
     head: Component,
     *,
     reparameterized: bool = False,
@@ -84,6 +118,7 @@ def case_factories(
     prefix = f"timm/{model_name}"
     if reparameterized:
         prefix += "@reparameterized"
+    block_path = block_paths[0]
 
     def block(model: nn.Module, image: Tensor) -> tuple[nn.Module, tuple[int, ...]]:
         return model.get_submodule(block_path), input_shape_at(model, block_path, image)
@@ -94,7 +129,7 @@ def case_factories(
         )
         image = _example_input(_IMAGE_SHAPE, seed)
         if component is None:
-            return Case(case_id, model, (image,), {})
+            return _whole_model_case(case_id, model, image, block_paths, seed)
 
         module, input_shape = component(model, image)
         return Case(case_id, module.eval(), (_example_input(input_shape, seed),), {})

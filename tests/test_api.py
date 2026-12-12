@@ -1,7 +1,8 @@
 import pytest
+from torch import nn
 
-from nn_test_suite import list_cases, load_case
-from nn_test_suite.providers.timm.catalog import MODEL_NAMES
+from nn_test_suite import Case, list_cases, load_case
+from nn_test_suite.providers.timm.catalog import MODEL_BLOCK_PATHS
 
 
 def test_case_ids_are_stable() -> None:
@@ -19,10 +20,13 @@ def test_case_ids_are_stable() -> None:
         "timm/vit_tiny_patch16_224/head",
         "timm/vit_tiny_patch16_224/model",
     )
-    additional_ids = {f"timm/{name}/model" for name in MODEL_NAMES}
-    assert len(MODEL_NAMES) == len(additional_ids) == 100
-    assert not additional_ids.intersection(original_ids)
-    assert list_cases() == tuple(sorted((*original_ids, *additional_ids)))
+    catalog_ids = {f"timm/{name}/model" for name in MODEL_BLOCK_PATHS}
+    case_ids = list_cases()
+    registered_ids = set(case_ids)
+    assert not catalog_ids.intersection(original_ids)
+    assert set(original_ids) <= registered_ids
+    assert catalog_ids <= registered_ids
+    assert case_ids == tuple(sorted(registered_ids))
 
 
 def test_unregistered_case_raises_key_error() -> None:
@@ -30,3 +34,14 @@ def test_unregistered_case_raises_key_error() -> None:
     with pytest.raises(KeyError) as error:
         load_case(case_id)
     assert error.value.args == (case_id,)
+
+
+def test_case_without_representative_submodule() -> None:
+    case = Case("custom/identity/model", nn.Identity(), (), {})
+
+    assert case.submodule_keys == ()
+    assert case.submodule_key is None
+    with pytest.raises(ValueError, match=case.id):
+        case.submodule_inputs()
+    with pytest.raises(KeyError, match="unregistered"):
+        case.submodule_inputs("unregistered")

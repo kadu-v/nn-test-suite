@@ -395,6 +395,7 @@ timm = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "nn-test-suite", extra = ["timm"] },
     { name = "pytest" },
 ]
 
@@ -406,7 +407,10 @@ requires-dist = [
 provides-extras = ["timm"]
 
 [package.metadata.requires-dev]
-dev = [{ name = "pytest" }]
+dev = [
+    { name = "nn-test-suite", extras = ["timm"] },
+    { name = "pytest" },
+]
 
 [[package]]
 name = "numpy"

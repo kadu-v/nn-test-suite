@@ -1,69 +1,102 @@
-import socket
 from contextlib import ExitStack
-from importlib.util import find_spec
+from typing import Any
 
 import pytest
 import torch
 from torch import Tensor, nn
 
-from nn_test_suite import Case, list_cases, load_case
-from nn_test_suite.providers.timm.catalog import MODEL_NAMES
-
-pytestmark = pytest.mark.skipif(find_spec("timm") is None, reason="requires timm")
-
-_NEW_MODEL_IDS = {f"timm/{name}/model" for name in MODEL_NAMES}
-_MODEL_EXAMPLES = {
-    "resnet50": (3, 224, 224),
-    "inception_v3": (3, 299, 299),
-    "mobilenetv4_hybrid_medium": (3, 256, 256),
-    "efficientnet_b3": (3, 288, 288),
-    "convnext_tiny": (3, 224, 224),
-    "fastvit_t8": (3, 256, 256),
-    "vit_base_patch16_384": (3, 384, 384),
-    "swinv2_tiny_window8_256": (3, 256, 256),
-    "levit_128": (3, 224, 224),
-    "vit_small_patch14_dinov2": (3, 518, 518),
-    "vit_base_patch16_siglip_224": (3, 224, 224),
-}
+from nn_test_suite import load_case
+from nn_test_suite.providers.timm.catalog import MODEL_BLOCK_PATHS
 
 
 def test_catalog_contains_only_registered_timm_models() -> None:
     import timm
 
-    assert set(MODEL_NAMES) <= set(timm.list_models())
+    assert MODEL_BLOCK_PATHS.keys() <= set(timm.list_models())
 
 
-@pytest.mark.parametrize(
-    ("case_id", "input_size"),
-    [(case_id, None) for case_id in list_cases() if case_id not in _NEW_MODEL_IDS]
-    + [(f"timm/{name}/model", size) for name, size in _MODEL_EXAMPLES.items()],
-)
-def test_case_runs_offline(
-    case_id: str, input_size: tuple[int, int, int] | None, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def fail_on_connection(*args, **kwargs):
-        pytest.fail("Loading and running a case must work offline")
+def test_regnet_representative_submodule_inputs() -> None:
+    case = load_case("timm/regnety_016/model", seed=42)
+    assert case.submodule_keys == ("s2.b1", "s2.b2")
+    assert case.submodule_key == "s2.b1"
+    block = case.module.get_submodule(case.submodule_key)
 
-    monkeypatch.setattr(socket.socket, "connect", fail_on_connection)
-    monkeypatch.setattr(socket.socket, "connect_ex", fail_on_connection)
-    monkeypatch.setattr(socket, "getaddrinfo", fail_on_connection)
-
-    case = load_case(case_id)
-    assert isinstance(case, Case)
-    assert case.id == case_id
-    assert isinstance(case.module, nn.Module)
-    assert all(not module.training for module in case.module.modules())
-    assert len(case.args) == 1
-    assert not case.kwargs
-    assert case.args[0].dtype == torch.float32
-    assert case.args[0].device.type == "cpu"
-    if input_size is not None:
-        assert case.args[0].shape == (1, *input_size)
+    args, kwargs = case.submodule_inputs()
+    generator = torch.Generator(device="cpu").manual_seed(42)
+    expected_input = torch.randn((1, 48, 56, 56), generator=generator)
+    assert torch.equal(args[0], expected_input)
 
     with torch.no_grad():
-        output = case.module(*case.args, **case.kwargs)
-    assert output.numel() > 0
-    assert torch.isfinite(output).all()
+        output = block(*args, **kwargs)
+    assert output.shape == (1, 120, 28, 28)
+
+    args[0].zero_()
+    new_args, new_kwargs = case.submodule_inputs("s2.b1")
+    assert torch.equal(new_args[0], expected_input)
+    assert new_kwargs == kwargs
+
+    identity_args, identity_kwargs = case.submodule_inputs("s2.b2")
+    assert identity_args[0].shape == (1, 120, 28, 28)
+    with torch.no_grad():
+        identity_output = case.module.get_submodule("s2.b2")(*identity_args, **identity_kwargs)
+    assert identity_output.shape == identity_args[0].shape
+
+    with pytest.raises(KeyError) as error:
+        case.submodule_inputs("s1.b1")
+    assert error.value.args == ("s1.b1",)
+
+
+def test_mobilenetv4_hybrid_registers_attention_and_convolution() -> None:
+    case = load_case("timm/mobilenetv4_hybrid_medium/model")
+    assert case.submodule_key == "blocks.2.4"
+    assert "blocks.2.0" in case.submodule_keys
+    assert type(case.module.get_submodule("blocks.2.4")).__name__ == "MobileAttention"
+    assert type(case.module.get_submodule("blocks.2.0")).__name__ == "UniversalInvertedResidual"
+
+
+def test_pvt_submodule_keeps_positional_size() -> None:
+    case = load_case("timm/pvt_v2_b0/model")
+    assert case.submodule_key == "stages.1.blocks.0"
+    assert case.submodule_keys == ("stages.1.blocks.0", "stages.3.blocks.0")
+
+    args, kwargs = case.submodule_inputs()
+    assert args[0].shape == (1, 784, 64)
+    assert args[1:] == ((28, 28),)
+    assert kwargs == {}
+
+    args, kwargs = case.submodule_inputs("stages.3.blocks.0")
+    assert args[0].shape[:2] == (1, 49)
+    assert args[1:] == ((7, 7),)
+    assert kwargs == {}
+
+
+def test_cait_class_attention_keeps_class_token_argument() -> None:
+    case = load_case("timm/cait_xxs24_224/model")
+    assert case.submodule_keys == ("blocks.0", "blocks_token_only.0")
+
+    args, kwargs = case.submodule_inputs("blocks_token_only.0")
+    assert tuple(arg.shape for arg in args) == ((1, 196, 192), (1, 1, 192))
+    assert kwargs == {}
+
+
+def test_eva_submodule_copies_rope_and_keeps_keyword_arguments() -> None:
+    case = load_case("timm/eva02_tiny_patch14_224/model")
+    assert case.submodule_key == "blocks.0"
+    block = case.module.get_submodule(case.submodule_key)
+    _, kwargs = case.submodule_inputs()
+    observed_kwargs: dict[str, Any] = {}
+
+    def capture(
+        _module: nn.Module, _args: tuple[Any, ...], block_kwargs: dict[str, Any]
+    ) -> None:
+        observed_kwargs.update(block_kwargs)
+
+    with torch.no_grad(), block.register_forward_pre_hook(capture, with_kwargs=True):
+        case.module(*case.args, **case.kwargs)
+
+    assert kwargs.keys() == observed_kwargs.keys()
+    torch.testing.assert_close(kwargs, observed_kwargs)
+    assert kwargs["rope"].data_ptr() != observed_kwargs["rope"].data_ptr()
 
 
 @pytest.mark.parametrize(

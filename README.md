@@ -18,8 +18,8 @@ commit in `uv.lock`.
 
 ## Load a case
 
-From this checkout, install the timm provider with `uv sync --extra timm`.
-Run your script with `uv run --extra timm`.
+Run your script from this checkout with `uv run`. The development environment
+includes the timm provider.
 
 ```python
 import torch
@@ -42,6 +42,28 @@ the input size configured by timm. Block and head inputs use the shape observed
 at the component boundary. The seed controls weights and inputs independently.
 Use the same dependency versions and seed to reproduce a case. Load cases
 serially when you need reproducible initialization in a multithreaded program.
+
+## Load representative blocks
+
+Each whole-model case lists its representative submodules in `submodule_keys`.
+Use a key to look up the submodule on the model and get its forward arguments.
+
+```python
+import torch
+from nn_test_suite import load_case
+
+case = load_case("timm/regnety_016/model", seed=42)
+for key in case.submodule_keys:  # "s2.b1", "s2.b2"
+    block = case.module.get_submodule(key)
+    args, kwargs = case.submodule_inputs(key)
+    with torch.no_grad():
+        output = block(*args, **kwargs)
+```
+
+`submodule_inputs(key)` runs the model up to the block, then creates a seeded
+random tensor with the observed feature shape. It keeps auxiliary arguments such
+as spatial sizes and rotary embeddings. Each call returns fresh example inputs.
+`submodule_key` and `submodule_inputs()` select the first registered key.
 
 ## Registered cases
 
@@ -69,19 +91,32 @@ same prefix.
 `head` refers to the boundary in the table. For example, MobileOne's head case
 includes `final_conv`, which timm runs inside `forward_features()`.
 
+## Run the tests
+
+Run `uv run pytest` from this checkout. uv installs the development dependencies
+and pytest prints a result for each case on its own line. A whole-model test
+runs the model and all its representative blocks on CPU. New cases appear
+automatically under their case IDs.
+
+Use `uv run pytest --collect-only -q` to list the tests, or
+`uv run pytest tests/test_model_cases.py -k inception_v3` to run the Inception v3
+model case.
+
 ## Add a timm case
 
-For a whole-model case, add its timm name to
-`src/nn_test_suite/providers/timm/catalog.py`. Update the catalog size in
-`tests/test_api.py` and run `uv run --extra timm pytest`.
+For a whole-model case, add its timm name and ordered block paths to
+`src/nn_test_suite/providers/timm/catalog.py` and run `uv run pytest`.
+Choose a path for each distinct operation pattern you want to cover, such as a
+block with downsampling and a block with an identity shortcut.
 
 For a model with block and head cases, register its whole model, block, and
 head together.
 
-1. Choose a representative block path and a classification head boundary.
+1. Choose representative block paths and a classification head boundary.
 2. Add a head builder under `src/nn_test_suite/providers/timm/`. Return the head
    module and the input shape observed at its boundary.
-3. Register the model, block path, and head builder in
-   `src/nn_test_suite/providers/timm/registry.py`.
-4. Add the IDs and check the standalone components against the original model.
-   Run `uv run --extra timm pytest`.
+3. Register the model, block paths, and head builder in
+   `src/nn_test_suite/providers/timm/registry.py`. The first block path gets
+   the standalone `block/<path>` case.
+4. Check the standalone components against the original model.
+   Run `uv run pytest`.
