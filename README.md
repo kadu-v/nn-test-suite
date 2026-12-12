@@ -4,6 +4,18 @@ NN Test Suite provides PyTorch modules and example inputs for neural network
 compiler and runtime tests. Pass the case to the compiler or runtime you want
 to test.
 
+## Install from Git with uv
+
+Run this command from the project that will use the test cases. The `timm`
+extra installs the dependencies for the timm cases.
+
+```sh
+uv add 'nn-test-suite[timm] @ git+ssh://git@github.com/kadu-v/nn-test-suite.git' --branch main
+```
+
+The command adds the Git dependency to `pyproject.toml` and records the resolved
+commit in `uv.lock`.
+
 ## Load a case
 
 From this checkout, install the timm provider with `uv sync --extra timm`.
@@ -22,8 +34,7 @@ with torch.no_grad():
 
 `list_cases()` returns sorted IDs without importing timm. `load_case()` returns
 a fresh `Case` with a module, a tuple of positional arguments, and a dictionary
-of keyword arguments. An unknown ID raises `KeyError`. If you use the package
-outside this checkout, install it with the `timm` extra.
+of keyword arguments. An unknown ID raises `KeyError`.
 
 Every timm case starts in evaluation mode with CPU `float32` tensors and
 randomly initialized weights. A whole model takes a batch of one image at
