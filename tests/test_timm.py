@@ -1,9 +1,8 @@
-from contextlib import ExitStack
 from typing import Any
 
 import pytest
 import torch
-from torch import Tensor, nn
+from torch import nn
 
 from nn_test_suite import load_case
 from nn_test_suite.providers.timm.catalog import MODEL_BLOCK_PATHS
@@ -12,7 +11,8 @@ from nn_test_suite.providers.timm.catalog import MODEL_BLOCK_PATHS
 def test_catalog_contains_only_registered_timm_models() -> None:
     import timm
 
-    assert MODEL_BLOCK_PATHS.keys() <= set(timm.list_models())
+    model_names = {name.removesuffix("@reparameterized") for name in MODEL_BLOCK_PATHS}
+    assert model_names <= set(timm.list_models())
 
 
 def test_regnet_representative_submodule_inputs() -> None:
@@ -99,68 +99,9 @@ def test_eva_submodule_copies_rope_and_keeps_keyword_arguments() -> None:
     assert kwargs["rope"].data_ptr() != observed_kwargs["rope"].data_ptr()
 
 
-@pytest.mark.parametrize(
-    ("model_name", "block_path", "head_paths", "head_uses_output"),
-    [
-        ("mobileone_s0", "stages.1.0", ("final_conv", "head"), False),
-        ("mobileone_s0@reparameterized", "stages.1.0", ("final_conv", "head"), False),
-        ("resnet18", "layer2.0", ("global_pool", "fc"), False),
-        ("vit_tiny_patch16_224", "blocks.0", ("fc_norm", "head_drop", "head"), True),
-    ],
-)
-def test_components_match_the_parent_model(
-    model_name: str, block_path: str, head_paths: tuple[str, ...], head_uses_output: bool
-) -> None:
-    prefix = f"timm/{model_name}"
-    full = load_case(f"{prefix}/model")
-    block = load_case(f"{prefix}/block/{block_path}")
-    head = load_case(f"{prefix}/head")
-
-    parent_block = full.module.get_submodule(block_path)
-    head_boundary = "norm" if head_uses_output else head_paths[0]
-    head_tap = full.module.get_submodule(head_boundary)
-    activations: dict[str, Tensor] = {}
-
-    def save_block_input(_module: nn.Module, args: tuple[Tensor, ...]) -> None:
-        activations["block_input"] = args[0].clone()
-
-    def save_block_output(
-        _module: nn.Module, _args: tuple[Tensor, ...], output: Tensor
-    ) -> None:
-        activations["block_output"] = output.clone()
-
-    def save_head_input(
-        _module: nn.Module, args: tuple[Tensor, ...], output: Tensor
-    ) -> None:
-        activations["head_input"] = (output if head_uses_output else args[0]).clone()
-
-    with ExitStack() as stack, torch.no_grad():
-        stack.enter_context(parent_block.register_forward_pre_hook(save_block_input))
-        stack.enter_context(parent_block.register_forward_hook(save_block_output))
-        stack.enter_context(head_tap.register_forward_hook(save_head_input))
-        logits = full.module(*full.args, **full.kwargs)
-
-    assert block.args[0].shape == activations["block_input"].shape
-    assert head.args[0].shape == activations["head_input"].shape
-    with torch.no_grad():
-        torch.testing.assert_close(
-            block.module(activations["block_input"]), activations["block_output"]
-        )
-        torch.testing.assert_close(head.module(activations["head_input"]), logits)
-
-    torch.testing.assert_close(block.module.state_dict(), parent_block.state_dict())
-    parent_head_state = tuple(
-        tensor
-        for path in head_paths
-        for tensor in full.module.get_submodule(path).state_dict().values()
-    )
-    torch.testing.assert_close(tuple(head.module.state_dict().values()), parent_head_state)
-
-
-@pytest.mark.parametrize("component", ["block/stages.1.0", "head", "model"])
-def test_mobileone_reparameterization_preserves_outputs(component: str) -> None:
-    original = load_case(f"timm/mobileone_s0/{component}")
-    fused = load_case(f"timm/mobileone_s0@reparameterized/{component}")
+def test_mobileone_reparameterization_preserves_outputs() -> None:
+    original = load_case("timm/mobileone_s0/model")
+    fused = load_case("timm/mobileone_s0@reparameterized/model")
 
     assert torch.equal(original.args[0], fused.args[0])
     with torch.no_grad():
@@ -170,6 +111,14 @@ def test_mobileone_reparameterization_preserves_outputs(component: str) -> None:
     roundoff_atol = 32 * torch.finfo(expected.dtype).eps * expected.abs().max().item()
     torch.testing.assert_close(actual, expected, rtol=0, atol=roundoff_atol)
 
-    if component == "block/stages.1.0":
-        assert original.module.reparam_conv is None
-        assert isinstance(fused.module.reparam_conv, nn.Conv2d)
+    block_path = original.submodule_key
+    assert block_path is not None
+    assert block_path == fused.submodule_key
+    original_block = original.module.get_submodule(block_path)
+    fused_block = fused.module.get_submodule(block_path)
+    assert original_block.reparam_conv is None
+    assert isinstance(fused_block.reparam_conv, nn.Conv2d)
+
+    args, kwargs = original.submodule_inputs(block_path)
+    with torch.no_grad():
+        torch.testing.assert_close(original_block(*args, **kwargs), fused_block(*args, **kwargs))

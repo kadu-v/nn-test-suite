@@ -3,7 +3,7 @@ import torch
 
 from nn_test_suite import load_case
 
-_CASE_ID = "timm/mobileone_s0@reparameterized/block/stages.1.0"
+_CASE_ID = "timm/mobileone_s0@reparameterized/model"
 
 
 def test_loading_preserves_cpu_rng() -> None:
@@ -53,6 +53,9 @@ def test_weight_initialization_does_not_change_example_input(
     second = load_case(_CASE_ID, seed=42)
 
     assert torch.equal(first.args[0], second.args[0])
+    first_block_args, _ = first.submodule_inputs()
+    second_block_args, _ = second.submodule_inputs()
+    assert torch.equal(first_block_args[0], second_block_args[0])
     assert not torch.equal(
         next(first.module.parameters()), next(second.module.parameters())
     )

@@ -1,5 +1,6 @@
 MODEL_BLOCK_PATHS = {
     # ResNet
+    "resnet18": ("layer2.0", "layer2.1"),
     "resnet34": ("layer2.0", "layer2.1"),
     "resnet50": ("layer2.0", "layer1.0", "layer2.1"),
     "resnet101": ("layer2.0", "layer1.0", "layer2.1"),
@@ -75,6 +76,8 @@ MODEL_BLOCK_PATHS = {
     "regnety_016": ("s2.b1", "s2.b2"),
 
     # Deployment
+    "mobileone_s0": ("stages.1.0", "stages.1.1", "stages.1.2", "stages.1.3"),
+    "mobileone_s0@reparameterized": ("stages.1.0", "stages.1.1", "stages.1.2"),
     "mobileone_s1": ("stages.1.0", "stages.1.1", "stages.1.2", "stages.1.3"),
     "mobileone_s2": ("stages.1.0", "stages.1.1", "stages.1.2", "stages.1.3"),
     "mobileone_s3": ("stages.1.0", "stages.1.1", "stages.1.2", "stages.1.3"),
@@ -94,6 +97,7 @@ MODEL_BLOCK_PATHS = {
     "efficientformerv2_s0": ("stages.3.blocks.2", "stages.1.blocks.0", "stages.3.downsample"),
 
     # ViT and DeiT
+    "vit_tiny_patch16_224": ("blocks.0",),
     "vit_small_patch16_224": ("blocks.0",),
     "vit_base_patch16_224": ("blocks.0",),
     "vit_base_patch16_384": ("blocks.0",),

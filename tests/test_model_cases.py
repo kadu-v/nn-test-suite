@@ -5,6 +5,7 @@ import torch
 from torch import nn
 
 from nn_test_suite import Case, list_cases, load_case
+from nn_test_suite.providers.timm.catalog import MODEL_BLOCK_PATHS
 
 
 @pytest.mark.parametrize("case_id", list_cases())
@@ -27,12 +28,13 @@ def test_model_case(case_id: str, monkeypatch: pytest.MonkeyPatch) -> None:
     assert case.args[0].device.type == "cpu"
     submodule_keys = case.submodule_keys
     assert len(submodule_keys) == len(set(submodule_keys))
-    if case_id.startswith("timm/") and case_id.endswith("/model"):
+    if case_id.startswith("timm/"):
         from timm.data import resolve_model_data_config
 
+        model_name = case_id.split("/")[1]
         input_size = resolve_model_data_config(case.module)["input_size"]
         assert case.args[0].shape == (1, *input_size)
-        assert submodule_keys
+        assert submodule_keys == MODEL_BLOCK_PATHS[model_name]
 
     with torch.no_grad():
         for key in submodule_keys:

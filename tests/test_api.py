@@ -5,28 +5,10 @@ from nn_test_suite import Case, list_cases, load_case
 from nn_test_suite.providers.timm.catalog import MODEL_BLOCK_PATHS
 
 
-def test_case_ids_are_stable() -> None:
-    original_ids = (
-        "timm/mobileone_s0/block/stages.1.0",
-        "timm/mobileone_s0/head",
-        "timm/mobileone_s0/model",
-        "timm/mobileone_s0@reparameterized/block/stages.1.0",
-        "timm/mobileone_s0@reparameterized/head",
-        "timm/mobileone_s0@reparameterized/model",
-        "timm/resnet18/block/layer2.0",
-        "timm/resnet18/head",
-        "timm/resnet18/model",
-        "timm/vit_tiny_patch16_224/block/blocks.0",
-        "timm/vit_tiny_patch16_224/head",
-        "timm/vit_tiny_patch16_224/model",
-    )
-    catalog_ids = {f"timm/{name}/model" for name in MODEL_BLOCK_PATHS}
-    case_ids = list_cases()
-    registered_ids = set(case_ids)
-    assert not catalog_ids.intersection(original_ids)
-    assert set(original_ids) <= registered_ids
-    assert catalog_ids <= registered_ids
-    assert case_ids == tuple(sorted(registered_ids))
+def test_timm_case_ids_match_the_catalog() -> None:
+    catalog_ids = tuple(sorted(f"timm/{name}/model" for name in MODEL_BLOCK_PATHS))
+    registered_ids = tuple(case_id for case_id in list_cases() if case_id.startswith("timm/"))
+    assert registered_ids == catalog_ids
 
 
 def test_unregistered_case_raises_key_error() -> None:
