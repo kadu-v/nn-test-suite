@@ -1,0 +1,20 @@
+[project]
+name = "nn-test-suite"
+version = "0.1.0"
+description = "Reproducible PyTorch model cases for neural network compiler and runtime tests"
+readme = "README.md"
+authors = [
+    { name = "kadu-v", email = "kazuonsunday@yahoo.co.jp" }
+]
+requires-python = ">=3.12"
+dependencies = ["torch"]
+
+[project.optional-dependencies]
+timm = ["timm==1.0.32"]
+
+[dependency-groups]
+dev = ["pytest"]
+
+[build-system]
+requires = ["uv_build>=0.12.5,<0.13.0"]
+build-backend = "uv_build"
