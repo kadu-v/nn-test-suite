@@ -13,7 +13,7 @@ dependencies = ["torch"]
 timm = ["timm==1.0.32"]
 
 [dependency-groups]
-dev = ["nn-test-suite[timm]", "pytest"]
+dev = ["nn-test-suite[timm]", "pytest>=9", "torch-mlir==20261101"]
 
 [tool.pytest.ini_options]
 addopts = "-v"

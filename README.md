@@ -29,6 +29,8 @@ see the [timm catalog](src/nn_test_suite/providers/timm/README.md).
 
 ## Run tests
 
+The tests check CPU forward execution and Torch-MLIR export to Linalg on Tensors.
+
 ```sh
 uv run pytest
 ```
