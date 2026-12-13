@@ -5,8 +5,10 @@ and runtime tests.
 
 ## Install
 
+Add the `v0.1.0` release with the `timm` extra to your project.
+
 ```sh
-uv add 'nn-test-suite[timm] @ git+ssh://git@github.com/kadu-v/nn-test-suite.git' --branch main
+uv add 'nn-test-suite[timm] @ git+ssh://git@github.com/kadu-v/nn-test-suite.git' --tag v0.1.0
 ```
 
 ## Use a case
