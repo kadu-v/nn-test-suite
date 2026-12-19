@@ -73,6 +73,7 @@ the whole model and the blocks listed in its row. Block paths are relative to
 | `repvgg_a0` | `stages.1.0`, `stages.1.1` | [RepVGG][paper-repvgg] |
 | `repvgg_b0` | `stages.1.0`, `stages.1.1` | [RepVGG][paper-repvgg] |
 | `repvit_m0_9` | `stages.1.blocks.0`, `stages.1.downsample` | [RepViT][paper-repvit] |
+| `repvit_m1_0` | `stages.1.blocks.0`, `stages.1.downsample` | [RepViT][paper-repvit] |
 | `resnet101` | `layer2.0`, `layer1.0`, `layer2.1` | [ResNet][paper-resnet] |
 | `resnet152` | `layer2.0`, `layer1.0`, `layer2.1` | [ResNet][paper-resnet] |
 | `resnet18` | `layer2.0`, `layer2.1` | [ResNet][paper-resnet] |

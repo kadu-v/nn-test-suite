@@ -92,6 +92,7 @@ MODEL_BLOCK_PATHS = {
     "repvgg_a0": ("stages.1.0", "stages.1.1"),
     "repvgg_b0": ("stages.1.0", "stages.1.1"),
     "repvit_m0_9": ("stages.1.blocks.0", "stages.1.downsample"),
+    "repvit_m1_0": ("stages.1.blocks.0", "stages.1.downsample"),
     "fastvit_t8": ("stages.1.blocks.0", "stages.1.downsample"),
     "fastvit_sa12": ("stages.3.blocks.0", "stages.1.blocks.0", "stages.1.downsample"),
     "efficientformerv2_s0": ("stages.3.blocks.2", "stages.1.blocks.0", "stages.3.downsample"),
